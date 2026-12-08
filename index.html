@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D キャラクター ビューアー</title>
+<style>
+  :root {
+    --ink: #243040; --sub: #3a4657; --muted: #4b5768; --dis: #566274;
+    --paper: #eef1f5; --highlight: #f7f9fb; --line: rgba(36, 48, 64, .12);
+    --lo: rgba(140, 157, 184, .55); --lh: #fff; --face: linear-gradient(145deg, #f6f8fb, #e6ebf1); --deep: #e2e8ef;
+    --scene: linear-gradient(#f5f7fa, #f0f3f7 58%, #e6ebf1);
+    --floor-tint: #cfd7e2; --floor-ref: .74; --floor-fade: .9; --floor-blur: 1.1; --floor-grid: #8d99aa; --floor-grid-a: .32;
+    --up: 7px 8px 16px var(--lo), -6px -6px 14px var(--lh); --upS: 3px 4px 8px var(--lo), -3px -3px 7px var(--lh);
+    --in: inset 3px 3px 7px var(--lo), inset -3px -3px 7px var(--lh);
+    --btn: #f0f3f7; --accent: #0e7490; --on-accent: #ffffff; --rim: #0b5c72; --dk: rgba(3, 30, 38, .4);
+    --sans: "Segoe UI", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+    --side: 236px; --pad: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--sans); font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--paper); overflow: hidden; }
+  main.stage { position: fixed; inset: 0; background: var(--scene); }
+  .viewer3d-wrap { position: absolute; inset: 0; overflow: hidden; user-select: none; touch-action: none; }
+  .viewer3d-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  .viewer3d-wrap canvas:active { cursor: grabbing; }
+  .viewer3d-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 12.5px; pointer-events: none; }
+  .viewer3d-empty[hidden] { display: none; }
+  .viewer-tools { position: absolute; top: var(--pad); right: var(--pad); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; z-index: 2; }
+  .vt-seg { display: flex; gap: 1px; padding: 2px; border: 1px solid transparent; border-radius: 20px; background: var(--btn); box-shadow: var(--upS); }
+  .vt-seg:has(.ico-btn:hover, .ico-btn:focus-visible) { position: relative; z-index: 6; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--sub); font: inherit; cursor: pointer; }
+  .ico-btn.btn { position: relative; width: 32px; height: 30px; padding: 0; display: inline-grid; place-items: center; border-radius: 99px; }
+  .ico-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ico-btn svg .f { fill: currentColor; stroke: none; }
+  .ico-btn::after { content: attr(aria-label); position: absolute; top: calc(100% + 6px); right: 0; padding: 3px 9px; border-radius: 9px; background: var(--btn); color: var(--ink);
+    font-size: 11.5px; font-weight: 600; white-space: nowrap; box-shadow: var(--upS); opacity: 0; pointer-events: none; transition: opacity .12s; }
+  .ico-btn:hover::after, .ico-btn:focus-visible::after { opacity: 1; }
+  .btn:hover { background: var(--highlight); }
+  .btn.active-pill { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 1.5px var(--rim), inset 2px 3px 6px var(--dk); }
+  .btn:focus-visible, .chara:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .chara-list { position: absolute; z-index: 3; left: var(--pad); top: var(--pad); bottom: var(--pad); width: var(--side);
+    margin: 0; padding: 12px 10px; list-style: none; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;
+    background: var(--face); box-shadow: var(--up); border-radius: 28px; scrollbar-width: thin; }
+  .chara { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border: 0; border-radius: 99px;
+    background: none; color: var(--sub); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+  .chara:hover { background: var(--highlight); }
+  .chara img { width: 46px; height: 46px; flex: none; border-radius: 50%; object-fit: cover; background: var(--deep); box-shadow: var(--upS); }
+  .chara .nm { min-width: 0; line-height: 1.35; }
+  .chara.is-on { background: var(--btn); box-shadow: var(--in); color: var(--ink); }
+  .chara.is-on img { box-shadow: 0 0 0 2px var(--accent), 0 0 0 3.5px var(--rim); }
+
+  @media (max-width: 760px) {
+    .chara-list { top: auto; right: var(--pad); width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px; border-radius: 24px; }
+    .chara { width: 76px; flex: none; flex-direction: column; gap: 4px; padding: 6px 4px; border-radius: 16px; text-align: center; font-size: 10.5px; }
+    .viewer3d-wrap { bottom: 96px; }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div id="final-3d" class="viewer3d-wrap">
+    <canvas id="finalCanvas"></canvas>
+    <div id="final-empty" class="viewer3d-empty">読み込み中...</div>
+    <div class="viewer-tools">
+      <div class="vt-seg">
+        <button data-final-proj="persp" class="btn xs ico-btn active-pill" type="button" title="透視" aria-label="透視"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M4 20L10 5M20 20L14 5M7.5 12h9"/></svg></button>
+        <button data-final-proj="ortho" class="btn xs ico-btn" type="button" title="平行" aria-label="平行"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 20V5M18 20V5M6 12h12"/></svg></button>
+      </div>
+      <div class="vt-seg">
+        <button data-final-mode="mesh" class="btn xs ico-btn" type="button" title="メッシュのみ" aria-label="メッシュのみ"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="f" opacity=".3" d="M12 4a8 8 0 0 1 0 16a4.5 8 0 0 0 0-16z"/></svg></button>
+        <button data-final-mode="both" class="btn xs ico-btn" type="button" title="メッシュ＋ワイヤー" aria-label="メッシュ＋ワイヤー"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="8" ry="3"/><ellipse cx="12" cy="12" rx="3" ry="8"/></svg></button>
+        <button data-final-mode="tex" class="btn xs ico-btn active-pill" type="button" title="テクスチャあり" aria-label="テクスチャあり"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></button>
+      </div>
+      <div class="vt-seg">
+        <button data-final-light="default" class="btn xs ico-btn active-pill" type="button" title="通常ライト" aria-label="通常ライト"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg></button>
+        <button data-final-light="liltoon" class="btn xs ico-btn" type="button" title="アニメ調" aria-label="アニメ調"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="f" d="M12 4a8 8 0 0 1 0 16z"/></svg></button>
+      </div>
+      <div class="vt-seg">
+        <button data-final-nrm="on" class="btn xs ico-btn active-pill" type="button" title="法線転写 ON" aria-label="法線転写 ON"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19q9-8 18 0"/><path d="M7 15.5L5.5 10M12 14V8M17 15.5l1.5-5.5"/><path d="M4.3 11.4L5.5 10l1.3 1.2M11 9.2L12 8l1 1.2M17.4 11.3L18.5 10l1.1 1.4"/></svg></button>
+        <button data-final-nrm="off" class="btn xs ico-btn" type="button" title="法線転写 OFF" aria-label="法線転写 OFF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19q9-8 18 0"/><path d="M7 15.5L5.5 10M12 14V8M17 15.5l1.5-5.5"/><path d="M4 4l16 16"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <ul id="chara-list" class="chara-list" aria-label="キャラクター"></ul>
+</main>
+<script src="viewer.js"></script>
+</body>
+</html>
