@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3D キャラクター ビューアー</title>
+<script>try { if (localStorage.getItem('chara-viewer.night') === '1') document.documentElement.setAttribute('data-night', ''); } catch (e) { /* ignore */ }</script>
 <style>
   :root {
     --ink: #243040; --sub: #3a4657; --muted: #4b5768; --dis: #566274;
@@ -17,6 +18,14 @@
     --sans: "Segoe UI", "Yu Gothic UI", "Hiragino Sans", sans-serif;
     --side: 236px; --pad: 12px;
   }
+  html[data-night] {
+    --ink: #eef2f6; --sub: #d7dde5; --muted: #c6ced8; --dis: #bfc8d2;
+    --paper: #262a2f; --highlight: #3b4047; --line: rgba(255, 255, 255, .14);
+    --lo: rgba(0, 0, 0, .72); --lh: rgba(255, 255, 255, .065); --face: #2e3238; --deep: #1f2226;
+    --scene: #34383e; --floor-tint: #6f757d; --floor-grid: #9aa3ae; --floor-grid-a: .26;
+    --btn: #33383e; --accent: #127995; --rim: #7cc4d6;
+  }
+  html[data-night] .ico-btn.btn.active-pill { color: #7cc4d6; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { font-family: var(--sans); font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--paper); overflow: hidden; }
@@ -89,6 +98,9 @@
       </div>
       <div class="vt-seg">
         <button data-final-expr="mouth" class="btn xs ico-btn" type="button" title="口パク" aria-label="口パク"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11q7-3 14 0q-7 10-14 0z"/></svg></button>
+      </div>
+      <div class="vt-seg">
+        <button id="btn-night" class="btn xs ico-btn" type="button" title="ナイトモード" aria-label="ナイトモード" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg></button>
       </div>
     </div>
   </div>

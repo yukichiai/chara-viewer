@@ -551,6 +551,21 @@ void main(){
     requestFinalRender();
   }));
 
+  // ---- 昼／夜（選んだ状態はブラウザの中にだけ残す） ----
+  const nightBtn = document.getElementById('btn-night');
+  function syncNight() {
+    const on = document.documentElement.hasAttribute('data-night');
+    if (nightBtn) { nightBtn.classList.toggle('active-pill', on); nightBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    requestFinalRender();
+  }
+  nightBtn?.addEventListener('click', () => {
+    const on = !document.documentElement.hasAttribute('data-night');
+    document.documentElement.toggleAttribute('data-night', on);
+    try { localStorage.setItem('chara-viewer.night', on ? '1' : '0'); } catch { /* ignore */ }
+    syncNight();
+  });
+  syncNight();
+
   // ---- 一覧 ----
   const listEl = document.getElementById('chara-list');
   for (const c of CHARAS) {
