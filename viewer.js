@@ -17,7 +17,7 @@
     parts: [], stamp: '', mode: 'tex', ortho: false,
     lightMode: 'default', ltYaw: 28, ltShadow: 0.38, ltBorder: 0.48, ltRim: 0.35, useTransferNormal: true,
     yaw: 0.0, pitch: 0.05, dist: 2.6, panX: 0, panY: 0, panZ: 0, drag: null, raf: false,
-    morphNames: new Set(), blinkStart: 0, lastBlink: 0,
+    morphNames: new Set(), blinkStart: 0, lastBlink: 0, mouthOn: true,
   };
   const emptyEl = document.getElementById('final-empty');
 
@@ -452,6 +452,10 @@ void main(){
     FV.mouthStart = FV.blinkStart;
     FV.lastBlink = 0;
     syncMouthBtn();
+    // 読みこんだモデルの三角ポリゴン数（描いている三角形を数える）
+    const tris = parts.reduce((n, m) => n + Math.floor((m.idxCount || 0) / 3), 0);
+    const pc = document.getElementById('poly-count');
+    if (pc) { pc.textContent = tris.toLocaleString('en-US') + ' 三角ポリゴン'; pc.hidden = !tris; }
   }
 
   // ---- 瞬き（Blink のシェイプキーをくり返し動かす） ----
