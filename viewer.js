@@ -447,7 +447,9 @@ void main(){
     FV.stamp = id;
     FV.morphNames = new Set(data.morph_names || []);
     FV.blinkStart = performance.now();
+    FV.mouthStart = FV.blinkStart;
     FV.lastBlink = 0;
+    syncMouthBtn();
   }
 
   // ---- 瞬き（Blink のシェイプキーをくり返し動かす） ----
@@ -485,14 +487,41 @@ void main(){
     }
     requestFinalRender();
   }
+  // ---- 口パク（A・I・U・E・O を順にくり返す。右上のアイコンで入／切） ----
+  const bump = (t, a, len) => { const x = (t - a) / len; return x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x); };
+  const MOUTH_KEYS = ['A', 'I', 'U', 'E', 'O'];
+  const MOUTH_DUR = 1.95;
+  const hasMouth = () => MOUTH_KEYS.every((k) => FV.morphNames.has(k));
   function blinkStep(now) {
-    if (FV.parts.length && FV.morphNames.has('Blink')) {
-      const t = ((now - FV.blinkStart) / 1000) % BLINK_DUR;
-      const w = FV.blinkHold ?? hold(t, 0.08, 0.14, 0.12, 0.16); // blinkHold は確認用（ふだんは使わない）
-      if (w !== FV.lastBlink) { FV.lastBlink = w; FV.blinkNow = w; applyFVDeform({ Blink: w }); }
+    if (FV.parts.length) {
+      const weights = {};
+      let sig = '';
+      if (FV.morphNames.has('Blink')) {
+        const t = ((now - FV.blinkStart) / 1000) % BLINK_DUR;
+        weights.Blink = FV.blinkHold ?? hold(t, 0.08, 0.14, 0.12, 0.16); // blinkHold は確認用（ふだんは使わない）
+        FV.blinkNow = weights.Blink;
+        sig += weights.Blink;
+      }
+      if (FV.mouthOn && hasMouth()) {
+        const t = ((now - FV.mouthStart) / 1000) % MOUTH_DUR;
+        MOUTH_KEYS.forEach((k, n) => { weights[k] = FV.mouthHold ? (FV.mouthHold[k] || 0) : bump(t, 0.05 + n * 0.35, 0.44); sig += ',' + weights[k]; }); // mouthHold は確認用
+      }
+      if (sig !== FV.lastBlink) { FV.lastBlink = sig; applyFVDeform(weights); }
     }
     requestAnimationFrame(blinkStep);
   }
+  function syncMouthBtn() {
+    const b = document.querySelector('[data-final-expr="mouth"]');
+    if (!b) return;
+    b.disabled = !hasMouth();
+    b.classList.toggle('active-pill', !!FV.mouthOn && !b.disabled);
+  }
+  document.querySelector('[data-final-expr="mouth"]')?.addEventListener('click', () => {
+    if (!hasMouth()) return;
+    FV.mouthOn = !FV.mouthOn;
+    FV.mouthStart = performance.now();
+    syncMouthBtn();
+  });
 
   // ---- 表示の切りかえ ----
   document.querySelectorAll('[data-final-mode]').forEach((b) => b.addEventListener('click', () => {
