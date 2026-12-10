@@ -10,6 +10,7 @@
     { id: '26', name: '森の画家少女（ハート目）' },
     { id: '28', name: 'アヒル帽子・白髪セーラー少女' },
     { id: '29', name: 'オオカミ着ぐるみ少女' },
+    { id: '30', name: 'ニワトリ帽子・白髪セーラー少女' },
   ];
 
   const FV = {
@@ -407,6 +408,14 @@ void main(){
       }
       return g;
     };
+    const fl = data.anims?.flap;
+    const flap = fl && fl.frames > 1 && fl.bones?.length && fl.mats?.length === fl.frames * fl.bones.length * 12
+      ? { fps: fl.fps || 24, frames: fl.frames, boneCount: fl.bone_count, bones: fl.bones, mats: new Float32Array(fl.mats), cur: null }
+      : null;
+    if (flap) { // cur：いまのコマの、骨ごとの 3×4 行列（動かない骨はそのまま）
+      flap.cur = new Float32Array(flap.boneCount * 12);
+      for (let b = 0; b < flap.boneCount; b++) { flap.cur[b * 12] = 1; flap.cur[b * 12 + 5] = 1; flap.cur[b * 12 + 10] = 1; }
+    }
     const parts = [];
     for (const p of data.parts || []) {
       if (!p.indices?.length) continue;
@@ -418,9 +427,19 @@ void main(){
         ? new Float32Array(p.raw_normals)
         : (p.face ? computeGeoNormals(p.positions, p.indices) : null);
       const hasMorph = p.morphs && Object.keys(p.morphs).length;
-      const basePosArr = hasMorph ? new Float32Array(p.positions) : null;
+      // 骨で動かすパーツ（羽ばたきのあるキャラだけ）：骨 1 本に付くか、頂点ごとのウェイトを持つ
+      const rigidBone = flap && Number.isInteger(p.rigid_bone) ? p.rigid_bone : null;
+      const skinned = !!flap && (rigidBone !== null || (p.skin_i?.length === (p.positions.length / 3) * 4 && p.skin_w?.length === p.skin_i.length));
+      const basePosArr = (hasMorph || skinned) ? new Float32Array(p.positions) : null;
       parts.push({
         bb,
+        skinned, rigidBone,
+        skinI: skinned && rigidBone === null ? new Uint16Array(p.skin_i) : null,
+        skinW: skinned && rigidBone === null ? new Uint8Array(p.skin_w) : null,
+        baseNrm: skinned ? new Float32Array(p.normals) : null,
+        workNrm: skinned ? new Float32Array(p.normals.length) : null,
+        baseRawNrm: skinned && rawNrmArr ? rawNrmArr : null,
+        workRawNrm: skinned && rawNrmArr ? new Float32Array(rawNrmArr.length) : null,
         basePos: basePosArr,
         workPos: basePosArr ? new Float32Array(basePosArr.length) : null,
         morphs: Object.fromEntries(Object.entries(p.morphs || {}).map(([k, v]) => [k, { i: new Uint32Array(v.i), d: new Float32Array(v.d) }])),
@@ -451,7 +470,10 @@ void main(){
     FV.blinkStart = performance.now();
     FV.mouthStart = FV.blinkStart;
     FV.lastBlink = 0;
+    FV.flap = flap;
+    FV.flapOn = false;
     syncMouthBtn();
+    syncFlapBtn();
     // 読みこんだモデルの三角ポリゴン数（描いている三角形を数える）
     const tris = parts.reduce((n, m) => n + Math.floor((m.idxCount || 0) / 3), 0);
     const pc = document.getElementById('poly-count');
@@ -467,14 +489,47 @@ void main(){
     return 0;
   };
   const BLINK_DUR = 1.45;
-  function applyFVDeform(weights) {
+  // 骨の行列（3×4、骨ごとに 12 個）で頂点と法線を動かす
+  function skinInto(M, m, srcPos, srcNrm, outPos, outNrm) {
+    const nv = srcPos.length / 3;
+    const acc = new Float32Array(12);
+    for (let i = 0; i < nv; i++) {
+      const o = i * 3;
+      let q = acc;
+      if (m.rigidBone !== null) {
+        q = M.subarray(m.rigidBone * 12, m.rigidBone * 12 + 12);
+      } else {
+        acc.fill(0);
+        for (let k = 0; k < 4; k++) {
+          const w = m.skinW[i * 4 + k] / 255;
+          if (w <= 0) continue;
+          const b = m.skinI[i * 4 + k] * 12;
+          for (let j = 0; j < 12; j++) acc[j] += M[b + j] * w;
+        }
+      }
+      if (outPos) {
+        const x = srcPos[o], y = srcPos[o + 1], z = srcPos[o + 2];
+        outPos[o] = q[0] * x + q[1] * y + q[2] * z + q[3];
+        outPos[o + 1] = q[4] * x + q[5] * y + q[6] * z + q[7];
+        outPos[o + 2] = q[8] * x + q[9] * y + q[10] * z + q[11];
+      }
+      if (srcNrm && outNrm) {
+        const x = srcNrm[o], y = srcNrm[o + 1], z = srcNrm[o + 2];
+        const rx = q[0] * x + q[1] * y + q[2] * z, ry = q[4] * x + q[5] * y + q[6] * z, rz = q[8] * x + q[9] * y + q[10] * z;
+        const l = Math.hypot(rx, ry, rz) || 1;
+        outNrm[o] = rx / l; outNrm[o + 1] = ry / l; outNrm[o + 2] = rz / l;
+      }
+    }
+  }
+  function applyFVDeform(weights, skinMats) {
     const gl = FV.gl;
     if (!gl) return;
     for (const m of FV.parts) {
       if (!m.basePos || !m.workPos) continue;
       let morphActive = false;
       for (const k of Object.keys(m.morphs)) if ((weights[k] || 0) > 1e-4) { morphActive = true; break; }
-      if (!morphActive && !m.morphDirty) continue;
+      const skinNow = !!skinMats && m.skinned;
+      if (!morphActive && !m.morphDirty && !skinNow && !m.skinDirty) continue;
       const arr = m.workPos;
       arr.set(m.basePos);
       if (morphActive) {
@@ -487,11 +542,36 @@ void main(){
           }
         }
       }
+      if (skinNow) {
+        skinInto(skinMats, m, arr, m.baseNrm, arr, m.workNrm);
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.nrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.workNrm);
+        if (m.workRawNrm && m.rawNrmBuf) {
+          skinInto(skinMats, m, m.baseRawNrm, m.baseRawNrm, null, m.workRawNrm);
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.rawNrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.workRawNrm);
+        }
+      } else if (m.skinDirty) { // 羽ばたきを切ったら、法線を T ポーズのものに戻す
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.nrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.baseNrm);
+        if (m.baseRawNrm && m.rawNrmBuf) { gl.bindBuffer(gl.ARRAY_BUFFER, m.rawNrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.baseRawNrm); }
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, m.posBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, arr);
       m.morphDirty = morphActive;
+      m.skinDirty = skinNow;
     }
     requestFinalRender();
+  }
+  // ---- 羽ばたき（データを持つキャラだけ。コマの間はなめらかにつなぎ、最後のコマから最初へ戻る） ----
+  function flapMats(now) {
+    const f = FV.flap;
+    const pos = FV.flapHold ?? ((((now - FV.flapStart) / 1000) * f.fps) % f.frames); // flapHold は確認用
+    const a = Math.floor(pos) % f.frames, b = (a + 1) % f.frames, t = pos - Math.floor(pos);
+    const nb = f.bones.length;
+    for (let k = 0; k < nb; k++) {
+      const o = f.bones[k] * 12, pa = (a * nb + k) * 12, pb = (b * nb + k) * 12;
+      for (let j = 0; j < 12; j++) f.cur[o + j] = f.mats[pa + j] * (1 - t) + f.mats[pb + j] * t;
+    }
+    FV.flapPos = pos;
+    return f.cur;
   }
   // ---- 口パク（A・I・U・E・O を順にくり返す。右上のアイコンで入／切） ----
   const bump = (t, a, len) => { const x = (t - a) / len; return x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x); };
@@ -512,7 +592,9 @@ void main(){
         const t = ((now - FV.mouthStart) / 1000) % MOUTH_DUR;
         MOUTH_KEYS.forEach((k, n) => { weights[k] = FV.mouthHold ? (FV.mouthHold[k] || 0) : bump(t, 0.05 + n * 0.35, 0.44); sig += ',' + weights[k]; }); // mouthHold は確認用
       }
-      if (sig !== FV.lastBlink) { FV.lastBlink = sig; applyFVDeform(weights); }
+      let skinMats = null;
+      if (FV.flapOn && FV.flap) { skinMats = flapMats(now); sig += ';' + FV.flapPos; }
+      if (sig !== FV.lastBlink) { FV.lastBlink = sig; applyFVDeform(weights, skinMats); }
     }
     requestAnimationFrame(blinkStep);
   }
@@ -522,6 +604,18 @@ void main(){
     b.disabled = !hasMouth();
     b.classList.toggle('active-pill', !!FV.mouthOn && !b.disabled);
   }
+  function syncFlapBtn() {
+    const b = document.querySelector('[data-final-anim="flap"]');
+    if (!b) return;
+    b.disabled = !FV.flap;
+    b.classList.toggle('active-pill', !!FV.flapOn && !b.disabled);
+  }
+  document.querySelector('[data-final-anim="flap"]')?.addEventListener('click', () => {
+    if (!FV.flap) return;
+    FV.flapOn = !FV.flapOn;
+    FV.flapStart = performance.now();
+    syncFlapBtn();
+  });
   document.querySelector('[data-final-expr="mouth"]')?.addEventListener('click', () => {
     if (!hasMouth()) return;
     FV.mouthOn = !FV.mouthOn;
