@@ -11,6 +11,7 @@
     { id: '28', name: 'アヒル帽子・白髪セーラー少女' },
     { id: '29', name: 'オオカミ着ぐるみ少女' },
     { id: '30', name: 'ニワトリ帽子・白髪セーラー少女' },
+    { id: '31', name: 'シャチ耳の少女（Orca）' },
   ];
 
   const FV = {
@@ -349,12 +350,31 @@ void main(){
     }
   }
 
+  // 3×4 のスキニング行列を 1/16384 単位の符号付き整数で格納。
+  async function loadMotion(dir, spec) {
+    if (!spec) return null;
+    const { count, head, hairStart } = spec;
+    const tracks = await Promise.all(spec.tracks.map(async track => {
+      const response = await fetch(dir + track.file);
+      if (!response.ok) throw new Error('Motion HTTP ' + response.status);
+      const bytes = new DataView(await response.arrayBuffer());
+      const size = track.frames * count * 12;
+      if (bytes.byteLength !== size * 2) throw new Error('Invalid motion length');
+      const mats = new Float32Array(size);
+      for (let i = 0; i < size; i++) mats[i] = bytes.getInt16(i * 2, true) / 16384;
+      return { ...track, mats };
+    }));
+    return { tracks, head, hairStart, cur: new Float32Array(count * 12), active: 0, hair: true };
+  }
+
   async function loadModel(id) {
     const gl = FV.gl;
     const dir = `data/${id}/`;
     const res = await fetch(`${dir}model.json`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (FV.want !== id) return;
+    const motion = await loadMotion(dir, data.motion);
     if (FV.want !== id) return;
     if (!FV.whiteTex) {
       FV.whiteTex = gl.createTexture();
@@ -427,9 +447,9 @@ void main(){
         ? new Float32Array(p.raw_normals)
         : (p.face ? computeGeoNormals(p.positions, p.indices) : null);
       const hasMorph = p.morphs && Object.keys(p.morphs).length;
-      // 骨で動かすパーツ（羽ばたきのあるキャラだけ）：骨 1 本に付くか、頂点ごとのウェイトを持つ
-      const rigidBone = flap && Number.isInteger(p.rigid_bone) ? p.rigid_bone : null;
-      const skinned = !!flap && (rigidBone !== null || (p.skin_i?.length === (p.positions.length / 3) * 4 && p.skin_w?.length === p.skin_i.length));
+      const animated = !!(flap || motion);
+      const rigidBone = animated && Number.isInteger(p.rigid_bone) ? p.rigid_bone : null;
+      const skinned = animated && (rigidBone !== null || (p.skin_i?.length === (p.positions.length / 3) * 4 && p.skin_w?.length === p.skin_i.length));
       const basePosArr = (hasMorph || skinned) ? new Float32Array(p.positions) : null;
       parts.push({
         bb,
@@ -472,6 +492,9 @@ void main(){
     FV.lastBlink = 0;
     FV.flap = flap;
     FV.flapOn = false;
+    FV.motion = motion;
+    if (motion) motion.start = FV.blinkStart;
+    syncMotion();
     syncMouthBtn();
     syncFlapBtn();
     // 読みこんだモデルの三角ポリゴン数（描いている三角形を数える）
@@ -573,6 +596,51 @@ void main(){
     FV.flapPos = pos;
     return f.cur;
   }
+  const hairButton = document.querySelector('[data-final-anim="hair"]');
+  const motionButtons = document.querySelectorAll('[data-motion]');
+  function syncMotion() {
+    const m = FV.motion;
+    document.getElementById('motion-tools').hidden = !m;
+    document.querySelector('[data-final-anim="flap"]').hidden = !!m;
+    hairButton.hidden = !m;
+    hairButton.disabled = !m || m.active < 0;
+    hairButton.classList.toggle('active-pill', !!m?.hair);
+    hairButton.setAttribute('aria-pressed', String(!!m?.hair));
+    for (const b of motionButtons) {
+      const on = m?.active === Number(b.dataset.motion);
+      b.classList.toggle('active-pill', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    FV.lastBlink = null;
+  }
+  for (const b of motionButtons) b.addEventListener('click', () => {
+    const m = FV.motion, next = Number(b.dataset.motion);
+    if (!m?.tracks[next]) return;
+    m.active = m.active === next ? -1 : next;
+    m.start = performance.now();
+    syncMotion();
+  });
+  hairButton.addEventListener('click', () => {
+    if (!FV.motion) return;
+    FV.motion.hair = !FV.motion.hair;
+    syncMotion();
+  });
+  function motionMats(m, now) {
+    const track = m.tracks[m.active];
+    const pos = Math.max(0, now - m.start) * track.fps / 1000 % track.frames;
+    const a = Math.floor(pos), b = (a + 1) % track.frames, t = pos - a;
+    const stride = m.cur.length;
+    for (let i = 0; i < stride; i++) {
+      m.cur[i] = track.mats[a * stride + i] * (1 - t) + track.mats[b * stride + i] * t;
+    }
+    // 揺れを切ったときも、髪は頭の動きについていく。
+    if (!m.hair) {
+      for (let i = m.hairStart * 12; i < stride; i += 12) {
+        m.cur.copyWithin(i, m.head * 12, m.head * 12 + 12);
+      }
+    }
+    return m.cur;
+  }
   // ---- 口パク（A・I・U・E・O を順にくり返す。右上のアイコンで入／切） ----
   const bump = (t, a, len) => { const x = (t - a) / len; return x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x); };
   const MOUTH_KEYS = ['A', 'I', 'U', 'E', 'O'];
@@ -594,6 +662,10 @@ void main(){
       }
       let skinMats = null;
       if (FV.flapOn && FV.flap) { skinMats = flapMats(now); sig += ';' + FV.flapPos; }
+      if (FV.motion?.active >= 0) {
+        skinMats = motionMats(FV.motion, now);
+        sig += ';motion' + now;
+      }
       if (sig !== FV.lastBlink) { FV.lastBlink = sig; applyFVDeform(weights, skinMats); }
     }
     requestAnimationFrame(blinkStep);
@@ -683,6 +755,7 @@ void main(){
       const on = b.dataset.id === id;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     try { history.replaceState(null, '', `#${id}`); } catch { /* ignore */ }
     if (!FV.gl) return;
