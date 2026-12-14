@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const CHARAS = [
-    { id: '08', name: 'ピエロ・道化師少女' },
+    { id: '08', name: 'ピエロ・道化師少女', revision: 'b0052000' },
     { id: '13', name: 'サメ着ぐるみ少女' },
     { id: '12', name: 'ピンク髪・羽根ベルト少女' },
     { id: '18', name: '青白ロリィタ・眼鏡少女' },
@@ -367,10 +367,15 @@ void main(){
     return { tracks, head, hairStart, cur: new Float32Array(count * 12), active: 0, hair: true };
   }
 
+  function assetUrl(character, file) {
+    const query = character.revision ? '?v=' + character.revision : '';
+    return `data/${character.id}/${file}${query}`;
+  }
   async function loadModel(id) {
     const gl = FV.gl;
+    const character = CHARAS.find(c => c.id === id);
     const dir = `data/${id}/`;
-    const res = await fetch(`${dir}model.json`);
+    const res = await fetch(assetUrl(character, 'model.json'));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (FV.want !== id) return;
@@ -398,7 +403,7 @@ void main(){
         resolve(t);
       };
       im.onerror = () => resolve(null);
-      im.src = dir + rel;
+      im.src = assetUrl(character, rel);
     }));
     const computeGeoNormals = (pos, idx) => {
       const n = pos.length;
@@ -739,7 +744,7 @@ void main(){
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'chara'; b.dataset.id = c.id;
     const im = document.createElement('img');
-    im.src = `data/${c.id}/thumb.jpg`; im.alt = ''; im.width = 46; im.height = 46; im.loading = 'lazy';
+    im.src = assetUrl(c, 'thumb.jpg'); im.alt = ''; im.width = 46; im.height = 46; im.loading = 'lazy';
     const nm = document.createElement('span');
     nm.className = 'nm'; nm.textContent = c.name;
     b.append(im, nm);
