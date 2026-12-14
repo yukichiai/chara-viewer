@@ -11,7 +11,7 @@
     { id: '28', name: 'アヒル帽子・白髪セーラー少女' },
     { id: '29', name: 'オオカミ着ぐるみ少女' },
     { id: '30', name: 'ニワトリ帽子・白髪セーラー少女' },
-    { id: '31', name: 'シャチ耳の少女（Orca）' },
+    { id: '31', name: 'シャチ耳の少女（Orca）', motionRevision: 'footwork1' },
   ];
 
   const FV = {
@@ -90,9 +90,10 @@
          }
        }`,
     );
+    // 面側の polygonOffset だけで重なりを解消し、奥のワイヤーは深度で隠す。
     FV.progLine = link(
       `attribute vec3 aPos; uniform mat4 uMVP;
-       void main(){ gl_Position = uMVP * vec4(aPos, 1.0); gl_Position.z -= 0.0004 * gl_Position.w; }`,
+       void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }`,
       `precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor = uColor; }`,
     );
     const c = FV.canvas;
@@ -351,11 +352,11 @@ void main(){
   }
 
   // 3×4 のスキニング行列を 1/16384 単位の符号付き整数で格納。
-  async function loadMotion(dir, spec) {
+  async function loadMotion(character, spec) {
     if (!spec) return null;
     const { count, head, hairStart } = spec;
     const tracks = await Promise.all(spec.tracks.map(async track => {
-      const response = await fetch(dir + track.file);
+      const response = await fetch(assetUrl(character, track.file, character.motionRevision));
       if (!response.ok) throw new Error('Motion HTTP ' + response.status);
       const bytes = new DataView(await response.arrayBuffer());
       const size = track.frames * count * 12;
@@ -367,19 +368,18 @@ void main(){
     return { tracks, head, hairStart, cur: new Float32Array(count * 12), active: 0, hair: true };
   }
 
-  function assetUrl(character, file) {
-    const query = character.revision ? '?v=' + character.revision : '';
+  function assetUrl(character, file, revision = character.revision) {
+    const query = revision ? '?v=' + revision : '';
     return `data/${character.id}/${file}${query}`;
   }
   async function loadModel(id) {
     const gl = FV.gl;
     const character = CHARAS.find(c => c.id === id);
-    const dir = `data/${id}/`;
     const res = await fetch(assetUrl(character, 'model.json'));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (FV.want !== id) return;
-    const motion = await loadMotion(dir, data.motion);
+    const motion = await loadMotion(character, data.motion);
     if (FV.want !== id) return;
     if (!FV.whiteTex) {
       FV.whiteTex = gl.createTexture();
