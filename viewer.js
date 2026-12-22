@@ -1,6 +1,12 @@
-(() => {
+(function createViewer(embed) {
   'use strict';
-  const CHARAS = [
+  // The comparison page mounts one instance per canvas. The main viewer
+  // keeps its own controls, catalogue and URL handling.
+  if (!embed && document.currentScript?.hasAttribute('data-embed')) {
+    window.createCharaViewer = createViewer;
+    return;
+  }
+  const CHARAS = embed ? [embed.character] : [
     { id: '08', name: 'ピエロ・道化師少女', revision: 'b0052000' },
     { id: '13', name: 'サメ着ぐるみ少女' },
     { id: '12', name: 'ピンク髪・羽根ベルト少女' },
@@ -15,13 +21,13 @@
   ];
 
   const FV = {
-    canvas: document.getElementById('finalCanvas'), gl: null, prog: null, progLine: null,
+    canvas: embed?.canvas || document.getElementById('finalCanvas'), gl: null, prog: null, progLine: null,
     parts: [], stamp: '', mode: 'tex', ortho: false,
     lightMode: 'default', ltYaw: 28, ltShadow: 0.38, ltBorder: 0.48, ltRim: 0.35, useTransferNormal: true,
     yaw: 0.0, pitch: 0.05, dist: 2.6, panX: 0, panY: 0, panZ: 0, drag: null, raf: false,
     morphNames: new Set(), blinkStart: 0, lastBlink: 0, mouthOn: true,
   };
-  const emptyEl = document.getElementById('final-empty');
+  const emptyEl = embed?.status || document.getElementById('final-empty');
 
   function mat4Mul(a, b) {
     const o = new Float32Array(16);
@@ -96,6 +102,7 @@
        void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }`,
       `precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor = uColor; }`,
     );
+    if (embed) return; // input and resizing are shared by the whole comparison
     const c = FV.canvas;
     const pts = new Map();
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -289,6 +296,7 @@ void main(){
     gl.enable(gl.DEPTH_TEST);
     if (!FV.parts.length) return;
     const { mv, mvp, rot } = fvMatrices();
+    if (embed) embed.positionLabel(mvp, FV.motion?.active >= 0 ? FV.motion : null);
     const nrm = new Float32Array([rot[0], rot[1], rot[2], rot[4], rot[5], rot[6], rot[8], rot[9], rot[10]]);
     const P = FV.prog;
     gl.useProgram(P);
@@ -405,6 +413,10 @@ void main(){
       im.onerror = () => resolve(null);
       im.src = assetUrl(character, rel);
     }));
+    if (embed) {
+      const textures = (data.parts || []).map(p => p.texture).filter(Boolean);
+      if ((await Promise.all(textures.map(loadTex))).some(t => !t)) throw new Error('Texture unavailable');
+    }
     const computeGeoNormals = (pos, idx) => {
       const n = pos.length;
       const g = new Float32Array(n);
@@ -499,6 +511,7 @@ void main(){
     FV.flapOn = false;
     FV.motion = motion;
     if (motion) motion.start = FV.blinkStart;
+    if (embed) return;
     syncMotion();
     syncMouthBtn();
     syncFlapBtn();
@@ -625,7 +638,7 @@ void main(){
     m.start = performance.now();
     syncMotion();
   });
-  hairButton.addEventListener('click', () => {
+  hairButton?.addEventListener('click', () => {
     if (!FV.motion) return;
     FV.motion.hair = !FV.motion.hair;
     syncMotion();
@@ -699,6 +712,34 @@ void main(){
     FV.mouthStart = performance.now();
     syncMouthBtn();
   });
+
+  if (embed) {
+    initFinal3D();
+    if (!FV.gl) throw new Error('WebGL 2 unavailable');
+    FV.want = embed.character.id;
+    FV.lightMode = 'default';
+    FV.useTransferNormal = false;
+    FV.mouthOn = false;
+    FV.ortho = true;
+    return {
+      ready: loadModel(FV.want),
+      resize: resizeFinal3D,
+      render(camera, pose, time, { wire, normals, toon }) {
+        Object.assign(FV, camera);
+        FV.mode = wire ? 'both' : 'tex';
+        FV.useTransferNormal = normals;
+        FV.lightMode = toon ? 'liltoon' : 'default';
+        if (FV.motion) {
+          FV.motion.active = FV.motion.tracks[pose] ? pose : -1;
+          FV.motion.start = 0;
+        }
+        const skin = FV.motion?.active >= 0 ? motionMats(FV.motion, time) : null;
+        const blink = hold((time / 1000) % 4.3, 2.6, 0.09, 0.04, 0.13);
+        applyFVDeform({ Blink: blink }, skin);
+        requestFinalRender();
+      },
+    };
+  }
 
   // ---- 表示の切りかえ ----
   document.querySelectorAll('[data-final-mode]').forEach((b) => b.addEventListener('click', () => {

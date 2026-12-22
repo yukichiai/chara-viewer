@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>キャラクター比較 | Char Studio</title>
+  <meta name="description" content="Char Studio で制作したキャラクターを、立ち姿・動作・Tポーズで見比べる3Dビューアー。">
+  <link rel="stylesheet" href="compare.css">
+  <script>try { document.documentElement.toggleAttribute('data-night', localStorage.getItem('chara-viewer.night') === '1'); } catch {}</script>
+  <script src="../viewer.js?v=compare1" data-embed defer></script>
+  <script src="compare.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+        <path fill="#9984e4" d="M18 1 33 9.5 18 18 3 9.5Z"/>
+        <path fill="#7252cb" d="M3 12.5 16.7 20.3V35L3 27.2Z"/>
+        <path fill="#493590" d="M33 12.5 19.3 20.3V35L33 27.2Z"/>
+      </svg>
+      <span lang="en">Char Studio</span><span class="title">キャラクター比較</span>
+    </h1>
+    <nav aria-label="ページとテーマ">
+      <a href="../" aria-label="キャラクター一覧" title="キャラクター一覧">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>キャラクター一覧</span>
+      </a>
+      <button type="button" id="night" aria-label="ナイトモード" title="ナイトモード" aria-pressed="false">
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13.1A9.2 9.2 0 0 1 10.9 3 9.2 9.2 0 1 0 21 13.1Z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m7-1-2 2m5 7h-2m-1 7-2-2m-5 5v-2m-7-1 2-2M2 12h2M5 5l2 2"/></svg>
+      </button>
+    </nav>
+    <div class="shading" role="group" aria-label="シェーディング" hidden>
+      <button type="button" role="switch" aria-checked="false" id="normals">法線転写</button>
+      <button type="button" role="switch" aria-checked="false" id="toon">アニメ調</button>
+    </div>
+  </header>
+  <main id="stage" aria-label="3Dキャラクター" tabindex="0" aria-describedby="help"></main>
+  <template id="slot">
+    <figure>
+      <div class="poster"><img alt=""></div>
+      <canvas aria-hidden="true"></canvas>
+      <figcaption></figcaption>
+      <div class="status" role="status">3Dを読み込み中…</div>
+    </figure>
+  </template>
+  <div class="tools surface" role="group" aria-label="表示設定" hidden>
+    <button type="button" id="plus" aria-label="拡大" title="拡大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button type="button" id="minus" aria-label="縮小" title="縮小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button type="button" id="reset" aria-label="視点をリセット" title="視点をリセット"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9a9 9 0 1 1 1 8M3 4v5.5h5.5"/></svg></button>
+    <button type="button" id="mesh" aria-label="ワイヤーフレーム" aria-pressed="false" title="ワイヤーフレーム"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7Zm0 20V12M3 7l9 5 9-5M3 17l9-15 9 15H3Z"/></svg></button>
+  </div>
+  <div class="controls surface" role="group" aria-label="ポーズ" hidden>
+    <button type="button" data-pose="0" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="m5 14 3.5-6h7l3.5 6M9.5 8l.5 6-2 7M14.5 8l-.5 6 2 7M10 14h4"/></svg>立ち姿</button>
+    <button type="button" data-pose="1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m4 12 3-4 5-1 4 5 4-1M12 7l-2 7 5 2 1 5M10 14l-2 4-5 2"/></svg>動作チェック</button>
+    <button type="button" data-pose="-1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="M2 8h20M10 8v6l-2 7M14 8v6l2 7M10 14h4"/></svg>Tポーズ</button>
+    <button type="button" id="pause" aria-label="一時停止" title="一時停止" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M9 5v14M15 5v14"/><path class="play" d="m7 4 12 8-12 8Z"/></svg></button>
+  </div>
+  <p id="help" hidden>ドラッグで回転・スクロールで拡大縮小</p>
+  <noscript>3Dモデルの表示にはJavaScriptを有効にしてください。</noscript>
+</body>
+</html>
