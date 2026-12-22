@@ -47,9 +47,9 @@
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
     const link = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; };
     FV.prog = link(
-      `attribute vec3 aPos; attribute vec3 aNrm; attribute vec2 aUV;
+      `attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aUV;
        uniform mat4 uMVP; uniform mat4 uMV; uniform mat3 uNrmMat;
-       varying vec3 vN; varying vec3 vVP; varying vec2 vUV;
+       varying vec3 vN; varying vec3 vVP; varying vec4 vUV;
        void main(){
          vN = normalize(uNrmMat * aNrm);
          vVP = (uMV * vec4(aPos, 1.0)).xyz;
@@ -57,15 +57,21 @@
          gl_Position = uMVP * vec4(aPos, 1.0);
        }`,
       `precision mediump float;
-       varying vec3 vN; varying vec3 vVP; varying vec2 vUV;
+       varying vec3 vN; varying vec3 vVP; varying vec4 vUV;
        uniform sampler2D uTex; uniform bool uUseTex; uniform bool uAlpha; uniform vec3 uColor;
+       uniform sampler2D uLipMask; uniform float uClosedLip; uniform bool uLipRim;
        uniform int uLightMode; uniform bool uOrtho;
        uniform vec3 uLightDir; uniform float uLtShadow; uniform float uLtBorder; uniform float uLtRim;
        void main(){
          vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-         vec4 t = texture2D(uTex, vUV);
+         vec4 t = texture2D(uTex, vUV.xy);
          if (uAlpha && t.a < 0.5) discard;
          vec3 base = uUseTex ? t.rgb : uColor;
+         if (uUseTex && uClosedLip >= 0.0) {
+           float stroke = texture2D(uLipMask, vUV.zw).r;
+           vec3 closed = mix(t.rgb, vec3(0.46, 0.34, 0.33), stroke);
+           base = mix(uLipRim ? uColor : t.rgb, closed, uClosedLip);
+         }
          if (uLightMode == 1) {
            vec3 L = normalize(uLightDir);
            float ndl = dot(n, L);
@@ -323,7 +329,14 @@ void main(){
         const useTex = FV.mode === 'tex' && !!m.tex;
         gl.bindBuffer(gl.ARRAY_BUFFER, m.posBuf); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, (!FV.useTransferNormal && m.rawNrmBuf) ? m.rawNrmBuf : m.nrmBuf); gl.enableVertexAttribArray(aNrm); gl.vertexAttribPointer(aNrm, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.uvBuf); gl.enableVertexAttribArray(aUV); gl.vertexAttribPointer(aUV, 2, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.uvBuf); gl.enableVertexAttribArray(aUV); gl.vertexAttribPointer(aUV, m.lipMask ? 4 : 2, gl.FLOAT, false, 0, 0);
+        gl.uniform1f(gl.getUniformLocation(P, 'uClosedLip'), m.lipMask ? (m.lipWeight ?? 1) : -1);
+        if (m.lipMask) {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, m.lipMask);
+          gl.uniform1i(gl.getUniformLocation(P, 'uLipMask'), 2);
+          gl.uniform1i(gl.getUniformLocation(P, 'uLipRim'), m.lipRim ? 1 : 0);
+        }
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, m.tex || FV.whiteTex);
         gl.uniform1i(gl.getUniformLocation(P, 'uTex'), 0);
@@ -468,6 +481,17 @@ void main(){
       const rigidBone = animated && Number.isInteger(p.rigid_bone) ? p.rigid_bone : null;
       const skinned = animated && (rigidBone !== null || (p.skin_i?.length === (p.positions.length / 3) * 4 && p.skin_w?.length === p.skin_i.length));
       const basePosArr = (hasMorph || skinned) ? new Float32Array(p.positions) : null;
+      const lip = p.closed_lip;
+      const lipMaskFile = lip?.mask ? lip.mask.replace(/^final_v6_/, '') : null;
+      const lipMask = (lip && lipMaskFile && lip.uv?.length === p.uvs.length) ? await loadTex(lipMaskFile) : null;
+      let uvArr = new Float32Array(p.uvs);
+      if (lipMask) {
+        uvArr = new Float32Array(p.uvs.length * 2);
+        for (let i = 0; i < p.uvs.length; i += 2) {
+          uvArr[2 * i] = p.uvs[i]; uvArr[2 * i + 1] = p.uvs[i + 1];
+          uvArr[2 * i + 2] = lip.uv[i]; uvArr[2 * i + 3] = lip.uv[i + 1];
+        }
+      }
       parts.push({
         bb,
         skinned, rigidBone,
@@ -483,7 +507,8 @@ void main(){
         posBuf: mk(gl.ARRAY_BUFFER, new Float32Array(p.positions)),
         nrmBuf: mk(gl.ARRAY_BUFFER, new Float32Array(p.normals)),
         rawNrmBuf: rawNrmArr ? mk(gl.ARRAY_BUFFER, rawNrmArr) : null,
-        uvBuf: mk(gl.ARRAY_BUFFER, new Float32Array(p.uvs)),
+        uvBuf: mk(gl.ARRAY_BUFFER, uvArr),
+        lipMask, lipRim: !!(lip && lip.rim), lipWeight: 1,
         idxBuf: mk(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(p.indices)),
         edgeBuf: mk(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(p.edges)),
         idxCount: p.indices.length, edgeCount: p.edges.length,
@@ -499,6 +524,7 @@ void main(){
     for (const m of FV.parts) {
       for (const b of [m.posBuf, m.nrmBuf, m.rawNrmBuf, m.uvBuf, m.idxBuf, m.edgeBuf]) if (b) gl.deleteBuffer(b);
       if (m.tex) oldTex.add(m.tex);
+      if (m.lipMask) oldTex.add(m.lipMask);
     }
     oldTex.forEach((t) => gl.deleteTexture(t));
     FV.parts = parts;
@@ -566,6 +592,10 @@ void main(){
     const gl = FV.gl;
     if (!gl) return;
     for (const m of FV.parts) {
+      if (m.lipMask) {
+        const open = (weights.A || 0) + (weights.I || 0) + (weights.U || 0) + (weights.E || 0) + (weights.O || 0);
+        m.lipWeight = Math.max(0, 1 - 5 * open);
+      }
       if (!m.basePos || !m.workPos) continue;
       let morphActive = false;
       for (const k of Object.keys(m.morphs)) if ((weights[k] || 0) > 1e-4) { morphActive = true; break; }

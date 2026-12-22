@@ -7,7 +7,7 @@
     { name: 'codex（手動）', id: 'codex-manual', revision: '1' },
     { name: 'codex（自動）', id: 'codex-auto', revision: '1' },
     { name: 'gemini（手動）', id: 'gemini-manual', revision: '1' },
-    { name: 'gemini（自動）', id: null },
+    { name: 'gemini（自動）', id: 'gemini-auto', revision: '2' },
   ].filter(entry => entry.id);
 
   const $ = selector => document.querySelector(selector);
@@ -37,29 +37,25 @@
     const sy = (1 - m[1]*x - m[5]*y - m[9]*z - m[13]) * height / 2;
     const edge = caption.offsetWidth / 2 + 3;
     caption.style.left = clamp(sx, edge, width - edge) + 'px';
-    caption.style.top = clamp(sy - 17, safeTop + caption.offsetHeight, height - 14) + 'px';
+    caption.style.top = clamp(sy - 10, safeTop + caption.offsetHeight, height - 12) + 'px';
   }
 
   function measure(panel) {
     const { element, caption } = panel;
     const { width, height, top, bottom } = element.getBoundingClientRect();
-    const compact = width < 620 || innerWidth <= 880;
-    // The shading switches can extend below the header over the left caption.
     const headerBottom = $('header').getBoundingClientRect().bottom;
-    const safeTop = top > 0 ? 10 : lineup.length > 1
-      ? Math.max(headerBottom, $('.shading').getBoundingClientRect().bottom) + 5
-      : compact ? headerBottom + 5 : 15;
-    const bottomBar = controls.hidden ? 72 : innerHeight - controls.getBoundingClientRect().top + 17;
-    const gap = bottom < innerHeight - 1 ? 12 : bottomBar;
-    const above = safeTop + caption.offsetHeight + 18;
-    const span = pose === 0 ? .8 : 1.44;
-    const reserve = width < 460 && pose === 0 && lineup.length === 1 ? 84 : 20;
+    const safeTop = top > 0 ? 8 : headerBottom + 4;
+    const bottomBar = controls.hidden ? 56 : innerHeight - controls.getBoundingClientRect().top + 8;
+    const gap = bottom < innerHeight - 1 ? 8 : bottomBar;
+    const above = safeTop + caption.offsetHeight + 8;
+    const span = pose === 0 ? .66 : 1.38;
+    const reserve = width < 460 && pose === 0 && lineup.length === 1 ? 84 : 8;
     const scale = Math.max(1, Math.min((height - above - gap) / 1.75, (width - reserve) / span));
     Object.assign(panel, { width, height, safeTop, scale, center: (above - gap) / 2 });
     const poster = element.querySelector('.poster');
     poster.style.height = scale * 1.75 * 1.032 + 'px';
     poster.style.top = height / 2 + panel.center - scale * 1.75 * .516 + 'px';
-    caption.style.top = height / 2 + panel.center - scale * .875 - 17 + 'px';
+    caption.style.top = height / 2 + panel.center - scale * .875 - 10 + 'px';
     panel.viewer?.resize();
   }
 
