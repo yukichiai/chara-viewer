@@ -5,7 +5,7 @@
   // Only complete entries are mounted. The same pose clock drives every column.
   const lineup = [
     { name: 'codex（手動）', id: 'codex-manual', revision: '1' },
-    { name: 'codex（自動）', id: null },
+    { name: 'codex（自動）', id: 'codex-auto', revision: '1' },
     { name: 'gemini（手動）', id: null },
     { name: 'gemini（自動）', id: null },
   ].filter(entry => entry.id);
@@ -44,7 +44,11 @@
     const { element, caption } = panel;
     const { width, height, top, bottom } = element.getBoundingClientRect();
     const compact = width < 620 || innerWidth <= 880;
-    const safeTop = top > 0 ? 10 : compact ? $('header').getBoundingClientRect().bottom + 5 : 15;
+    // The shading switches can extend below the header over the left caption.
+    const headerBottom = $('header').getBoundingClientRect().bottom;
+    const safeTop = top > 0 ? 10 : lineup.length > 1
+      ? Math.max(headerBottom, $('.shading').getBoundingClientRect().bottom) + 5
+      : compact ? headerBottom + 5 : 15;
     const bottomBar = controls.hidden ? 72 : innerHeight - controls.getBoundingClientRect().top + 17;
     const gap = bottom < innerHeight - 1 ? 12 : bottomBar;
     const above = safeTop + caption.offsetHeight + 18;
