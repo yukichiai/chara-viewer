@@ -6,7 +6,7 @@
   const lineup = [
     { name: 'codex（手動）', id: 'codex-manual', revision: '1' },
     { name: 'codex（自動）', id: 'codex-auto', revision: '1' },
-    { name: 'gemini（手動）', id: null },
+    { name: 'gemini（手動）', id: 'gemini-manual', revision: '1' },
     { name: 'gemini（自動）', id: null },
   ].filter(entry => entry.id);
 
